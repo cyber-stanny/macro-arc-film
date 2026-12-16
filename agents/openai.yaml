@@ -1,0 +1,4 @@
+interface:
+  display_name: "微距圆弧城市宣传片"
+  short_description: "制作微距圆弧构图、电影感动效、中英双语并随音乐卡点的城市与风景短片"
+  default_prompt: "请用 $macro-arc-film 为指定城市或风景制作微距圆弧横屏宣传片，使用默认配乐并逐帧核对音乐卡点。"
