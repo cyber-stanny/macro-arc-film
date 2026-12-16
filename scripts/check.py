@@ -25,7 +25,7 @@ def sheet_options(path, score, width, height):
                        "box=1:boxcolor=black@0.65:x=4:y=4")
     filters.append(f"tile={cols}x{rows}:padding=3")
     path.parent.mkdir(parents=True, exist_ok=True)
-    return ["-map", "0:v:0", "-vf", ",".join(filters), "-frames:v", "1",
+    return ["-map", "0:V:0", "-vf", ",".join(filters), "-frames:v", "1",
             "-q:v", "2", "-update", "1", str(path)]
 
 
@@ -70,12 +70,29 @@ def report(score, frames, cues, offset):
         print("REVIEW: weak inversion or colored end card")
 
 
+def check_cover(ff, covers, width, height, last):
+    if len(covers) != 1:
+        raise ValueError(f"Expected one attached cover, found {len(covers)}")
+    c = covers[0]
+    if (c["codec_name"], c["width"], c["height"]) != ("mjpeg", width, height):
+        raise ValueError("Cover must be a JPEG at the movie resolution")
+    buf = sp.check_output(ff+["-map",f"0:{c['index']}","-frames:v","1","-vf","scale=160:90",
+                              "-pix_fmt","rgb24","-f","rawvideo","-"])
+    thumb = np.frombuffer(buf, np.uint8).reshape(last.shape)
+    error = np.abs(thumb-last).mean()
+    if error > 3:
+        raise ValueError(f"Cover differs from closing title (RGB MAE {error:.2f}/255)")
+    print(f"JPEG cover {width}x{height} | last frame RGB MAE {error:.2f}/255")
+
+
 def check(args):
     s = json.loads(args.score.read_text(encoding="utf-8"))
     fps, n = s["fps"], s["frames"]
     streams = json.loads(sp.check_output(["ffprobe", "-v", "error", "-show_streams",
                                          "-of", "json", str(args.movie)]))["streams"]
-    v, a = (next((x for x in streams if x["codec_type"] == k), None) for k in ("video", "audio"))
+    covers = [x for x in streams if x.get("disposition",{}).get("attached_pic")]
+    v, a = (next((x for x in streams if x["codec_type"] == k and x not in covers), None)
+            for k in ("video", "audio"))
     if not v or not a:
         raise ValueError("Expected video and audio streams")
     width, height = v["width"], v["height"]
@@ -92,16 +109,17 @@ def check(args):
     cues = {f: "cut" for f in s["cuts"][1:]}
     cues.update({s[k]: k for k in ("first", "write", "flip")})
     ff = ["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-i", str(args.movie)]
-    cmd = ff + ["-map", "0:v:0", "-vf", "scale=160:90", "-pix_fmt", "rgb24",
+    cmd = ff + ["-map", "0:V:0", "-vf", "scale=160:90", "-pix_fmt", "rgb24",
                 "-fps_mode", "passthrough", "-f", "rawvideo", "-", "-map", "0:a:0", "-f", "null", "-"]
     if args.sheet:
         if args.sheet.suffix.lower() not in (".jpg", ".jpeg", ".png") or args.sheet.resolve() in (
                 args.score.resolve(), args.movie.resolve(), Path(s["music"]).resolve()):
             raise ValueError("Choose a separate JPG or PNG sheet path")
         cmd += ["-y", *sheet_options(args.sheet, s, width, height)]
-    count, frames = decode(cmd, cues)
+    count, frames = decode(cmd, set(cues) | {n-1})
     if count != n:
         raise ValueError(f"Decoded {count} frames, expected {n}")
+    check_cover(ff, covers, width, height, frames[n-1])
     digest = sp.check_output(ff + ["-map", "0:a:0", "-c:a", "copy", "-f", "hash",
                                    "-hash", "sha256", "-"]).decode().strip().split("=")[-1]
     print(f"Decoded {count} frames and audio | audio SHA-256 {digest}")

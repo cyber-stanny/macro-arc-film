@@ -250,6 +250,23 @@ def render(project, output, w, tmp):
         p.stdin.close()
         if p.wait():
             raise RuntimeError("Encoding failed")
+    return total
+
+
+def attach_cover(movie, output, total):
+    """Embed the final, fully revealed title without inserting a frame."""
+    cover = output.with_suffix(".jpg")
+    sp.run(FF+["-i",str(movie),"-map","0:V:0","-vf",f"select=eq(n\\,{total-1})",
+               "-frames:v","1","-pix_fmt","yuvj444p","-q:v","1","-update","1",
+               str(cover)],check=True)
+    sp.run(FF+["-i",str(movie),"-i",str(cover),"-map","0:V:0","-map","0:a:0",
+               "-map","1:v:0","-map_metadata","0","-c","copy","-disposition:v:1",
+               "attached_pic","-movflags","+faststart",str(output)],check=True)
+    embedded = sp.check_output(FF+["-i",str(output),"-map","0:v:1","-c","copy",
+                                   "-f","image2pipe","-"])
+    if not embedded or embedded != cover.read_bytes():
+        raise ValueError("Embedded cover does not match the title frame")
+    print(f"Cover: frame {total-1} (JPEG, attached_pic)")
 
 
 def main():
@@ -270,8 +287,10 @@ def main():
         dst.parent.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory(dir=dst.parent) as work:
             movie = Path(work)/"movie.mp4"
-            render(args.project.expanduser().resolve(),movie,args.width,Path(work))
-            os.link(movie,dst)
+            total = render(args.project.expanduser().resolve(),movie,args.width,Path(work))
+            final = Path(work)/"with-cover.mp4"
+            attach_cover(movie,final,total)
+            os.link(final,dst)
         print(dst)
     except (ValueError, KeyError, OSError, RuntimeError, sp.CalledProcessError) as exc:
         ap.error(str(exc))
