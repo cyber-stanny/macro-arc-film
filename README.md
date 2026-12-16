@@ -34,6 +34,18 @@ python3 -B "$HOME/.codex/skills/macro-arc-film/scripts/score.py" --set-default "
 
 > 用 $macro-arc-film 做一支张家界风景片。用朝露、山脊和云海做圆弧转场，沿用默认配乐。
 
+## 可选的美食版配乐
+
+可以单独保存第二首配乐，用它做任何主题的短片。只需在本机设置一次，原有默认曲保持不变。
+
+```sh
+python3 -B "$HOME/.codex/skills/macro-arc-film/scripts/score.py" --set-food "/path/to/finished-food-film.mp4"
+```
+
+> 用 $macro-arc-film 做一支青岛宣传片，配乐用美食版。用啤酒泡沫的弧线接上海浪，再切进夜市。
+
+选择美食版时，技能用 `--track food` 读取本机音轨。识别出日照美食版的原音轨时，沿用 **17.6 秒、110 BPM、60 fps、38 镜** 的剪辑节奏，最后两拍连切 11 镜，再切入黑白书法片尾。换用其他曲目时按实际音乐重新分析。详见[配乐设置](references/production.md#运行环境与配乐)。
+
 指定新音乐只影响当前作品，切点会随曲子重新计算。配乐和示例成片不随仓库分发。请使用有权使用的音乐与素材。脚本只读取本地文件，补充镜头需要可用的素材来源或图像、视频生成工具。
 
 ## 了解制作过程

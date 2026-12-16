@@ -199,7 +199,8 @@ def render(project, output, w, tmp):
     endtext = lettering(base,fonts,w,story["tagline"],story.get("english",""),"end")
     fx = compile_fx(tmp)
     reveal = flip-write
-    live = write+round(.64*reveal)
+    hard_title = plan.get("preset") == score.FOOD_PRESET
+    live = write if hard_title else write+round(.64*reveal)
     audio = ["copy"] if meta["codec_name"]=="aac" else ["aac","-b:a","224k"]
     args = FF+["-f","rawvideo","-pix_fmt","rgb24","-s:v",f"{w}x{h}","-framerate",str(fps),
                "-i","pipe:0","-i",str(music),"-map","0:v","-map","1:a:0",
@@ -242,8 +243,10 @@ def render(project, output, w, tmp):
         for f in range(live,total):
             rgb = np.empty(w*h*3,np.uint8)
             fx.title(rgb.ctypes.data,w,h,ink.ctypes.data,*ink.shape[::-1],len(story["title"]),
-                     min(1,(f-write)/(.78*reveal)),1,int(f>=flip),.438)
-            if f >= flip:
+                     1. if hard_title else min(1,(f-write)/(.78*reveal)),1,int(f>=flip),.438)
+            if hard_title:
+                print_text(rgb,endtext,h*.886,1.,f>=flip,True)
+            elif f >= flip:
                 alpha = ease((f-flip+1)/min(.32*fps,(total-flip)*.48))
                 print_text(rgb,endtext,h*(.886+.01*(1-alpha)),alpha,True,True)
             p.stdin.write(rgb)

@@ -4,13 +4,21 @@
 
 使用 Python 3.9+、NumPy、SciPy、Pillow、带 libx264 的 FFmpeg/ffprobe、C++17 编译器（默认 c++，可用 CXX 指定）。用 `python3 -c 'import numpy, scipy, PIL'`、`ffmpeg -version`、`ffprobe -version`、`c++ --version` 检查。缺库时可在工程的虚拟环境中安装。渲染时临时编译动效代码，不需要在技能内写文件。脚本只处理本地素材。
 
-音乐按 `--music FILE`、环境变量 `MACRO_ARC_MUSIC`、`~/.local/share/macro-arc-film/default.m4a` 的顺序读取。支持以视频第一条音轨作配乐。个人默认曲不随技能分发。首次设置或更新时，经用户指定运行以下命令。
+本机配乐保存在 `~/.local/share/macro-arc-film/`，两首分别为 `default.m4a` 和 `food.m4a`，不随技能分发。按需单独设置。第二条命令可直接读取日照美食成片的第一条音轨，不会改动默认曲。
 
 ```sh
 python3 -B scripts/score.py --set-default "/path/to/local-reference.mp4"
+python3 -B scripts/score.py --set-food "/path/to/finished-food-film.mp4"
 ```
 
-原版凭音频流指纹和时长识别，重新编码过的音乐会重新分析。AAC 原样封装，其他格式在成片中转 AAC。默认用全曲，需限定片长时先将所需乐段另存并用 `--music`。自定义配乐按频谱能量上升检测起音，环境音乐、长静音、渐强段需按乐句人工选点。若需改帧率，评分时传 `--fps 24` 等整数，随后全部使用同一份时间表。
+| 本次选择 | 生成时间表的命令 | 默认帧率 |
+| --- | --- | --- |
+| 沿用环境变量 `MACRO_ARC_MUSIC`，未设置时用本机默认曲 | `python3 -B scripts/score.py --out "$P/score.json"` | 30 |
+| 本机默认曲 | `python3 -B scripts/score.py --track default --out "$P/score.json"` | 30 |
+| 美食版 | `python3 -B scripts/score.py --track food --out "$P/score.json"` | 60 |
+| 自选音视频 | `python3 -B scripts/score.py --music "/path/to/song-or-film" --out "$P/score.json"` | 30 |
+
+原版和美食版均凭音频流指纹和时长识别。美食版要选剪好的 17.6 秒音轨或含该音轨的成片。原始录屏、重新编码的音乐或其他曲目会按实际音频重新分析。AAC 原样封装，其他格式在成片中转 AAC。默认用全曲，需限定片长时先将所需乐段另存并用 `--music`。自定义配乐按频谱能量上升检测起音，环境音乐、长静音、渐强段需按乐句人工选点。若需改帧率，生成时间表时传 `--fps 24` 等整数，随后全部使用同一份时间表。
 
 ## 默认视频封面
 
@@ -57,7 +65,7 @@ ffmpeg -n -i film.mp4 -map 0:v:1 -frames:v 1 -c:v copy -update 1 cover.jpg
 }
 ```
 
-- 每个 cut 对应一个 shot。若最后一镜是实拍，需覆盖到 `write + round(0.64 * (flip - write))` 帧。素材不足时换入点或补拍，渲染器会拒绝截短。输出使用新文件名。
+- 每个 cut 对应一个 shot。若最后一镜是实拍，需覆盖到 `write + round(0.64 * (flip - write))` 之前。美食版 `rizhao-flavours-110` 在 `write` 直接切入完整片尾，最后一镜只需覆盖至 `write - 1`。素材不足时换入点或补拍，渲染器会拒绝截短。输出使用新文件名。
 - `tile` 支持 tl、tr、bl、br、top、bottom，边界内缩 6 像素。可用 `crop: [左, 上, 宽, 高]` 像素值覆盖 tile。按 16:9 居中裁满。偏冷的日间素材可加 `"grade": "amber"` 使暗部偏青、高光偏暖。动图可显式指定 `still: false`。
 - labels 的 start 与 stop 都是**镜头序号**，左闭右开。末组 stop 可等于镜头总数。y 为中文中心距顶的高度比例。early_out 为提前撤字的秒数，适合避开向镜头驶来的车灯。dark 为 true 时用深字，单个镜头可单独覆盖。标题文字不写入生成图。
 - ink 为白底黑字，省略时使用字体。字体优先使用 macOS 宋体和 Avenir Next，Linux 可用 Noto CJK 与 DejaVu。自定 `fonts.zh` 和 `fonts.en` 为字体路径，字库集合可另加 zh_index 和 en_index。繁体地区可设 traditional 为 true，并提供正确字形文本。

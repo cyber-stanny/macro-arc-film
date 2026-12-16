@@ -11,6 +11,8 @@ import numpy as np
 from scipy import ndimage, signal
 
 DEFAULT = Path.home() / ".local/share/macro-arc-film/default.m4a"
+FOOD = DEFAULT.with_name("food.m4a")
+TRACKS = {"default": DEFAULT, "food": FOOD}
 # This fingerprint identifies the elementary stream across remuxes. No audio
 # is distributed here. The approved opening includes two deliberate early cuts.
 REFERENCE = "d992b22715d234a9da9d48809f084ff123d59b8624512e2f195b583d44545c3d"
@@ -27,6 +29,19 @@ ATTACKS = [107, 1284, 1818, 2343, 2926, 3380, 3944, 4125, 4400, 4933, 5198,
            14675, 14765, 14865, 14975, 15108, 15308, 15460, 15582, 15752,
            15888, 16024, 16696, 16902, 17032, 17202, 17368, 17826, 18236,
            18524, 18856, 19292]
+# The 110 BPM edit ends with eleven short inserts over two beats. Their
+# subdivisions are visual cuts, not extra musical attacks.
+FOOD_PRESET = "rizhao-flavours-110"
+FOOD_REFERENCE = "cc5fbb405ceb98b0a2354591754832284b6fe72c54252a38960b314320529a48"
+FOOD_CUTS_60 = [0, 67, 132, 198, 214, 231, 263, 296, 312, 329, 362, 394,
+                427, 460, 476, 493, 525, 558, 591, 624, 656, 689, 723, 755,
+                787, 820, 854, 918, 924, 929, 935, 940, 946, 951, 957, 962,
+                967, 975]
+FOOD_ATTACKS = [18, 576, 838, 1116, 1386, 1668, 1932, 2200, 2478, 2758, 3022,
+                3296, 3568, 3850, 4384, 4940, 5200, 5480, 5750, 6032, 6566,
+                6842, 7120, 7386, 7660, 7930, 8214, 8748, 9302, 9570, 9856,
+                10396, 10930, 11484, 11750, 12048, 12294, 12576, 13114, 13666,
+                13934, 14229, 14760, 15294, 15850, 16114, 16662, 16940]
 RATE = 24000
 
 
@@ -37,6 +52,8 @@ def audio(path, *args):
 
 def info(path):
     if not path.is_file():
+        if path == FOOD:
+            raise ValueError("Missing food soundtrack. Install it locally with --set-food FILE.")
         raise ValueError(f"Missing local music: {path}. Use --music FILE or --set-default FILE.")
     data = json.loads(sp.check_output([
         "ffprobe", "-v", "error", "-select_streams", "a:0",
@@ -46,21 +63,21 @@ def info(path):
     return data["streams"][0]
 
 
-def set_default(path):
-    """Install only on an explicit --set-default request, outside the skill."""
+def install(path, destination):
+    """Install one explicitly selected local track outside the skill."""
     codec = info(path)["codec_name"]
-    DEFAULT.parent.mkdir(parents=True, exist_ok=True)
-    if path.resolve() == DEFAULT.resolve():
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if path.resolve() == destination.resolve():
         return
     # AAC/ALAC can be remuxed. Store the decoded sound of other codecs as ALAC.
-    with tempfile.TemporaryDirectory(dir=DEFAULT.parent) as directory:
+    with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         temp = Path(directory) / "track.m4a"
         audio(path, "-map_metadata", "-1", "-map_chapters", "-1",
               "-c:a", "copy" if codec in ("aac", "alac") else "alac", str(temp))
-        # Complete the validation before replacing a working default.
+        # Validate before replacing the selected track.
         analyze(temp, 30)
         temp.chmod(0o600)
-        temp.replace(DEFAULT)
+        temp.replace(destination)
 
 
 def detect(samples):
@@ -153,6 +170,11 @@ def analyze(path, fps):
         onsets = ATTACKS
         cuts = sorted({round(f * fps / 30) for f in CUTS_30})
         first, write, flip = (round(f * fps / 30) for f in [3, 494, 521])
+    elif fingerprint == FOOD_REFERENCE and abs(duration - 17.6) < .002:
+        preset = FOOD_PRESET
+        onsets = FOOD_ATTACKS
+        first, write, flip = 0, round(983 * fps / 60), round(1016 * fps / 60)
+        cuts = sorted({round(f * fps / 60) for f in FOOD_CUTS_60} - {write})
     else:
         preset = "detected"
         events = detect(samples)
@@ -165,6 +187,8 @@ def analyze(path, fps):
         for frame in cuts[1:]:
             accents.difference_update((frame - 1, frame + 1))
             accents.add(frame)
+    elif preset == FOOD_PRESET:
+        accents.update((first, write))
     accents = sorted(f for f in accents if 0 <= f < frames)
     return dict(music=str(path), fps=fps, frames=frames, cuts=cuts, first=first,
                 accents=accents, write=write, flip=flip, onsets_ms=onsets,
@@ -175,22 +199,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     src = parser.add_mutually_exclusive_group()
     src.add_argument("--music", type=Path, help="Audio or video for this project only")
+    src.add_argument("--track", choices=TRACKS, help="Use a saved track for this project only")
     src.add_argument("--set-default", type=Path, help="Install a personal music bed")
-    parser.add_argument("--fps", type=int, default=30)
+    src.add_argument("--set-food", type=Path, help="Save an optional food soundtrack, keeping the default")
+    parser.add_argument("--fps", type=int, help="Frames per second (food: 60, otherwise: 30)")
     parser.add_argument("--out", type=Path, help="Project score JSON")
     args = parser.parse_args()
-    if args.fps <= 0 or not (args.out or args.set_default):
-        parser.error("Use a positive --fps and supply --out or --set-default.")
+    source = args.set_food or args.set_default
+    track = args.track
+    if source:
+        track = "food" if args.set_food else "default"
+    if args.fps is None:
+        args.fps = 60 if track == "food" else 30
+    if args.fps <= 0 or not (args.out or source):
+        parser.error("Use a positive --fps and supply --out, --set-default or --set-food.")
     try:
-        path = args.music or Path(os.environ.get("MACRO_ARC_MUSIC") or DEFAULT)
-        if args.set_default:
-            set_default(args.set_default.expanduser().resolve())
-            path = DEFAULT
-            print(f"Installed {DEFAULT}")
+        if track:
+            path = TRACKS[track]
+        else:
+            path = args.music or Path(os.environ.get("MACRO_ARC_MUSIC") or DEFAULT)
         if args.out:
             dst = args.out.expanduser().resolve()
-            if dst in {path.expanduser().resolve(), DEFAULT.resolve()}:
+            if dst in {p.expanduser().resolve() for p in (path, DEFAULT, FOOD, source) if p}:
                 parser.error("Do not overwrite the soundtrack.")
+        if source:
+            install(source.expanduser().resolve(), path)
+            print(f"Installed {path}")
+        if args.out:
             score = analyze(path, args.fps)
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text(json.dumps(score, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
